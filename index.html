@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Sliding Puzzle Game</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="theme-selector">
+  <button class="theme-btn active" onclick="setTheme('light')">Light</button>
+  <button class="theme-btn" onclick="setTheme('dark')">Dark</button>
+  <button class="theme-btn" onclick="setTheme('neon')">Neon</button>
+  <button class="theme-btn" onclick="setTheme('pastel')">Pastel</button>
+</div>
+
+<h1>Sliding Puzzle (8-Puzzle)</h1>
+<div id="board"></div>
+<button onclick="shuffle()">Shuffle</button>
+<button onclick="autoSolve()">Auto Solve</button>
+<div id="message"></div>
+
+<script>
+  // Theme Management
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('puzzle-theme', theme);
+    updateThemeButtons(theme);
+  }
+
+  function updateThemeButtons(theme) {
+    document.querySelectorAll('.theme-btn').forEach(btn => {
+      btn.classList.remove('active');
+    });
+    document.querySelector(`button[onclick="setTheme('${theme}')"]`).classList.add('active');
+  }
+
+  function initTheme() {
+    const savedTheme = localStorage.getItem('puzzle-theme') || 'light';
+    setTheme(savedTheme);
+  }
+
+  // Initialize theme on page load
+  initTheme();
+
+  // Puzzle Game Code
+  let board = [
+    [1, 2, 3],
+    [4, 5, 6],
+    [7, 8, 0]
+  ];
+  let solving = false;
+  let solveTimer = null;
+  const goalKey = "1,2,3,4,5,6,7,8,0";
+
+  function renderBoard() {
+    const boardDiv = document.getElementById("board");
+    boardDiv.innerHTML = "";
+
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const tile = document.createElement("div");
+        tile.className = "tile";
+
+        if (board[r][c] === 0) {
+          tile.classList.add("empty");
+        } else {
+          tile.innerText = board[r][c];
+          tile.onclick = () => moveTile(r, c);
+        }
+
+        boardDiv.appendChild(tile);
+      }
+    }
+  }
+
+  function findEmpty() {
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        if (board[r][c] === 0) return { r, c };
+      }
+    }
+  }
+
+  function moveTile(r, c) {
+    if (solving) return;
+
+    const { r: er, c: ec } = findEmpty();
+
+    if (
+      (Math.abs(r - er) === 1 && c === ec) ||
+      (Math.abs(c - ec) === 1 && r === er)
+    ) {
+      [board[r][c], board[er][ec]] = [board[er][ec], board[r][c]];
+      renderBoard();
+      checkWin();
+    }
+  }
+
+  function stopSolving() {
+    solving = false;
+    if (solveTimer) {
+      clearTimeout(solveTimer);
+      solveTimer = null;
+    }
+  }
+
+  function shuffle() {
+    stopSolving();
+    board = [
+      [1, 2, 3],
+      [4, 5, 6],
+      [7, 8, 0]
+    ];
+
+    // Shuffle by valid moves so the puzzle is always solvable.
+    let prevEmpty = null;
+    for (let i = 0; i < 100; i++) {
+      const { r: er, c: ec } = findEmpty();
+      let options = [];
+
+      if (er > 0) options.push({ r: er - 1, c: ec });
+      if (er < 2) options.push({ r: er + 1, c: ec });
+      if (ec > 0) options.push({ r: er, c: ec - 1 });
+      if (ec < 2) options.push({ r: er, c: ec + 1 });
+
+      if (prevEmpty) {
+        options = options.filter((pos) => !(pos.r === prevEmpty.r && pos.c === prevEmpty.c));
+      }
+
+      const pick = options[Math.floor(Math.random() * options.length)];
+      prevEmpty = { r: er, c: ec };
+      [board[pick.r][pick.c], board[er][ec]] = [board[er][ec], board[pick.r][pick.c]];
+    }
+
+    document.getElementById("message").innerText = "";
+    renderBoard();
+  }
+
+  function checkWin() {
+    const correct = [
+      [1, 2, 3],
+      [4, 5, 6],
+      [7, 8, 0]
+    ];
+
+    if (JSON.stringify(board) === JSON.stringify(correct)) {
+      document.getElementById("message").innerText = "You solved it!";
+    }
+  }
+
+  function boardToFlat(inputBoard) {
+    return inputBoard.flat();
+  }
+
+  function flatToBoard(flat) {
+    return [
+      [flat[0], flat[1], flat[2]],
+      [flat[3], flat[4], flat[5]],
+      [flat[6], flat[7], flat[8]]
+    ];
+  }
+
+  function manhattanDistance(flat) {
+    let distance = 0;
+
+    for (let i = 0; i < flat.length; i++) {
+      const value = flat[i];
+      if (value === 0) continue;
+
+      const target = value - 1;
+      distance +=
+        Math.abs(Math.floor(i / 3) - Math.floor(target / 3)) +
+        Math.abs((i % 3) - (target % 3));
+    }
+
+    return distance;
+  }
+
+  function getNeighborStates(flat) {
+    const neighbors = [];
+    const empty = flat.indexOf(0);
+    const er = Math.floor(empty / 3);
+    const ec = empty % 3;
+    const directions = [
+      { dr: -1, dc: 0 },
+      { dr: 1, dc: 0 },
+      { dr: 0, dc: -1 },
+      { dr: 0, dc: 1 }
+    ];
+
+    for (const { dr, dc } of directions) {
+      const nr = er + dr;
+      const nc = ec + dc;
+      if (nr < 0 || nr > 2 || nc < 0 || nc > 2) continue;
+
+      const ni = nr * 3 + nc;
+      const next = flat.slice();
+      [next[empty], next[ni]] = [next[ni], next[empty]];
+      neighbors.push(next);
+    }
+
+    return neighbors;
+  }
+
+  function reconstructPath(cameFrom, endKey) {
+    const path = [endKey];
+    let current = endKey;
+
+    while (cameFrom.has(current)) {
+      current = cameFrom.get(current);
+      path.push(current);
+    }
+
+    path.reverse();
+    return path;
+  }
+
+  function solveAStar(startFlat) {
+    const startKey = startFlat.join(",");
+    if (startKey === goalKey) return [startFlat];
+
+    const open = [{ state: startFlat, g: 0, h: manhattanDistance(startFlat) }];
+    const cameFrom = new Map();
+    const gScore = new Map([[startKey, 0]]);
+    const closed = new Set();
+
+    while (open.length > 0) {
+      let bestIdx = 0;
+      for (let i = 1; i < open.length; i++) {
+        const bestF = open[bestIdx].g + open[bestIdx].h;
+        const currentF = open[i].g + open[i].h;
+        if (currentF < bestF) bestIdx = i;
+      }
+
+      const currentNode = open.splice(bestIdx, 1)[0];
+      const currentKey = currentNode.state.join(",");
+
+      if (closed.has(currentKey)) continue;
+      if (currentKey === goalKey) {
+        return reconstructPath(cameFrom, currentKey).map((key) => key.split(",").map(Number));
+      }
+
+      closed.add(currentKey);
+
+      for (const neighbor of getNeighborStates(currentNode.state)) {
+        const neighborKey = neighbor.join(",");
+        if (closed.has(neighborKey)) continue;
+
+        const tentativeG = currentNode.g + 1;
+        const prevG = gScore.get(neighborKey);
+        if (prevG === undefined || tentativeG < prevG) {
+          cameFrom.set(neighborKey, currentKey);
+          gScore.set(neighborKey, tentativeG);
+          open.push({
+            state: neighbor,
+            g: tentativeG,
+            h: manhattanDistance(neighbor)
+          });
+        }
+      }
+    }
+
+    return null;
+  }
+
+  function animateSolution(states, index = 0) {
+    if (!solving) return;
+
+    if (index >= states.length) {
+      stopSolving();
+      checkWin();
+      return;
+    }
+
+    board = flatToBoard(states[index]);
+    renderBoard();
+    solveTimer = setTimeout(() => animateSolution(states, index + 1), 180);
+  }
+
+  function autoSolve() {
+    stopSolving();
+
+    const start = boardToFlat(board);
+    const path = solveAStar(start);
+
+    if (!path || path.length === 0) {
+      document.getElementById("message").innerText = "No solution found.";
+      return;
+    }
+
+    if (path.length === 1) {
+      document.getElementById("message").innerText = "Already solved.";
+      return;
+    }
+
+    solving = true;
+    document.getElementById("message").innerText = "Solving...";
+    animateSolution(path.slice(1));
+  }
+
+  renderBoard();
+</script>
+
+</body>
+</html>
